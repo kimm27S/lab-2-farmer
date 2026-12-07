@@ -16,21 +16,35 @@ typedef enum {
     MENU_DIARY,
     MENU_ENCYCLOPEDIA,
     MENU_ADVENTURE
+    MENU_SAVE,
+    MENU_LOAD,
+    MENU_STATS
 } MenuAction;
+
+typedef struct {
+    int total_steps;
+    int total_resources;
+    int total_heals;
+    int total_kills;
+    int max_depth;
+    int max_damage_dealt;
+    int max_damage_taken;
+    double best_floor_time;
+    double total_play_time;
+} Stats;
 
 typedef struct Player {
     char name[FARMER_NAME_LEN];
-    int  hp;
-    int  max_hp;
-    int  stamina;
-    int  max_stamina;
+    int  hp, max_hp;
+    int  stamina, max_stamina;
     int  gold;
-    int  attack;
-    int  defense;
-    int  shield_active;
-    int  shield_used;
+    int  attack, defense;
+    int  shield_active, shield_used;
     int  x, y;
     int  inventory[INVENTORY_SIZE];
+
+    Stats stats;
+    time_t last_save_time;
 } Player;
 
 extern char g_item_names[MAX_ITEMS][MAX_NAME_LEN];
@@ -40,14 +54,13 @@ Player* player_create(void);
 void    player_destroy(Player** p);
 void    player_print_card(const Player* p, int day, int hour);
 void    player_print_inventory(const Player* p);
+void    player_print_stats(const Player* p);
 
 void player_add_item(Player* p);
 void player_drop_item(Player* p);
 void player_print_unique(const Player* p);
 void player_find_item(const Player* p);
-
 void player_write_diary(const Player* p, int day, int hour);
-
 void player_rest(Player* p);
 
 #endif
