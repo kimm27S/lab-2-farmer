@@ -73,6 +73,9 @@ Player* player_create(void) {
     p->x = p->y = 0;
     for (int i = 0; i < INVENTORY_SIZE; i++) p->inventory[i] = 0;
 
+    memset(&p->stats, 0, sizeof(Stats));
+    p->stats.best_floor_time = 999999.0;
+
     printf("[+] Персонаж \"%s\" создан! Адрес: %p\n", p->name, (void*)p);
     return p;
 }
@@ -102,6 +105,19 @@ void player_print_card(const Player* p, int day, int hour) {
     print_time(day, hour);
     printf("\nИнвентарь:\n");
     player_print_inventory(p);
+}
+
+void player_print_stats(const Player* p) {
+    if (!p) { printf("[!] Персонаж не создан.\n"); return; }
+    printf("\n===== СТАТИСТИКА =====\n");
+    printf("Шагов сделано: %d\n", p->stats.total_steps);
+    printf("Добыто ресурсов: %d | Собрано аптечек: %d\n", p->stats.total_resources, p->stats.total_heals);
+    printf("Побеждено монстров: %d\n", p->stats.total_kills);
+    printf("Максимальный этаж: %d\n", p->stats.max_depth);
+    printf("Макс. нанесенный урон: %d | Макс. полученный урон: %d\n", p->stats.max_damage_dealt, p->stats.max_damage_taken);
+    printf("Рекорд скорости этажа: %.1f сек\n", p->stats.best_floor_time);
+    printf("Всего времени в игре: %.1f сек\n", p->stats.total_play_time);
+    printf("======================\n");
 }
 
 void player_add_item(Player* p) {
