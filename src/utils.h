@@ -20,6 +20,7 @@
 #define NIGHT_HOUR              2
 #define MORNING_HOUR            8
 #define START_GOLD              0
+#define CORPSE_FILE "corpse.dat"
 
 #define WALL          '#'
 #define FLOOR         '.'
@@ -30,6 +31,7 @@
 #define STAIR_DOWN    'D'
 #define STAIR_UP      'U'
 #define UNKNOWN       '?'
+#define LOOT_SYMBOL   'X'
 
 int  read_int_safe(const char* prompt, int min, int max);
 int  read_char_choice(void);
