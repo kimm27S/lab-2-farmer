@@ -95,6 +95,21 @@ Map* map_generate(int depth, int with_up_stair) {
     if (find_free_cell(d, &dx, &dy)) d->map[dy][dx] = STAIR_DOWN;
 
     entity_init_floor(&d->entities, &d->entity_count, depth, d->width, d->height, d->map);
+
+    FILE* corpse_file = fopen(CORPSE_FILE, "r");
+    if (corpse_file) {
+        int c_floor, c_gold, c_item_id;
+        if (fscanf(corpse_file, "%d %d %d", &c_floor, &c_gold, &c_item_id) == 3) {
+            if (c_floor == depth) {
+                int cx, cy;
+                if (find_free_cell(d, &cx, &cy)) {
+                    d->map[cy][cx] = LOOT_SYMBOL;
+                    printf("\n[!] Вы чувствуете, что здесь спрятан ваш старый рюкзак...\n");
+                }
+            }
+        }
+        fclose(corpse_file);
+    }
     
     return d;
 }
@@ -159,7 +174,7 @@ static void draw_map(const Map* d, const Player* p, const Weather* w, int hour) 
         }
         putchar('\n');
     }
-    printf("Легенда: '.' пол, ',' трещины, '#' стена, 'T' дерево, 'R' камень,\n");
+    printf("Легенда: '.' пол, ',' трещины, '#' стена, 'T' дерево, 'R' камень, 'M' монстр, 'X' рюкзак\n");
     printf("         'D' спуск, 'U' выход, '@' вы\n");
 
     int has_stair_up = 0;
@@ -208,6 +223,10 @@ void entity_attack(Player* p, Entity* target, Map* d) {
 
     target->hp -= player_dmg;
 
+    if (player_dmg > p->stats.max_damage_dealt) {
+        p->stats.max_damage_dealt = player_dmg;
+    }
+
     if (target->type == ENT_MONSTER) {
         printf("[!] Вы ударили монстра на %d урона. У него осталось %d HP.\n", player_dmg, target->hp);
     }
@@ -222,6 +241,8 @@ void entity_attack(Player* p, Entity* target, Map* d) {
         if (target->type == ENT_MONSTER) {
             p->gold += 10;
             printf("[+] Монстр повержен! +10 золота.\n");
+
+            p->stats.total_kills++;
         }
         else if (target->type == ENT_TREE || target->type == ENT_ROCK) {
             int placed = 0;
@@ -237,6 +258,8 @@ void entity_attack(Player* p, Entity* target, Map* d) {
             }
             else {
                 printf("[+] Вы добыли ресурс: %s!\n", g_item_names[target->drop_item_id]);
+
+                p->stats.total_resources++;
             }
         }
         return;
@@ -265,8 +288,11 @@ void entity_attack(Player* p, Entity* target, Map* d) {
 
 void adventure_run(Player* p, int* day, int* hour, Weather* w) {
     if (!p) { printf("[!] Персонаж не создан.\n"); return; }
+    if (p->hp <= 0) { printf("[!] Вы при смерти! Сначала отдохните (пункт Время -> Лечь спать).\n"); return; }
     if (p->stamina <= 0) { printf("[!] Нет выносливости для похода.\n"); return; }
     if (is_night(*hour)) { printf("[!] Ночью (02:00) фермер должен спать.\n"); return; }
+
+    time_t floor_start = time(NULL);
 
     p->shield_active = 0;
     p->shield_used = 0;
@@ -352,6 +378,37 @@ void adventure_run(Player* p, int* day, int* hour, Weather* w) {
         Entity* target = entity_get_at(d->entities, d->entity_count, nx, ny);
         char dest = d->map[ny][nx];
 
+        if (target == NULL && d->map[ny][nx] == LOOT_SYMBOL) {
+            FILE* corpse_file = fopen(CORPSE_FILE, "r");
+            if (corpse_file) {
+                int c_floor, c_gold, c_item_id;
+                if (fscanf(corpse_file, "%d %d %d", &c_floor, &c_gold, &c_item_id) == 3) {
+                    p->gold += c_gold;
+                    printf("[+] Вы вернули потерянное золото: +%d!\n", c_gold);
+
+                    int placed = 0;
+                    for (int i = 0; i < INVENTORY_SIZE; i++) {
+                        if (p->inventory[i] == 0) {
+                            p->inventory[i] = c_item_id;
+                            placed = 1;
+                            printf("[+] Вы вернули потерянный предмет: %s!\n", g_item_names[c_item_id]);
+                            break;
+                        }
+                    }
+                    if (!placed) printf("[!] Инвентарь полон, предмет остался лежать!\n");
+                }
+                fclose(corpse_file);
+            }
+            remove(CORPSE_FILE);
+            d->map[ny][nx] = FLOOR;
+            p->x = nx; p->y = ny;
+        
+            p->stamina -= 2;
+            if (p->stamina < 0) p->stamina = 0;
+        
+            continue;
+        }
+
         if (target != NULL) {
             p->stamina -= 2;
             if (p->stamina < 0) p->stamina = 0;
@@ -375,6 +432,7 @@ void adventure_run(Player* p, int* day, int* hour, Weather* w) {
         else {
             p->x = nx;
             p->y = ny;
+            p->stats.total_steps++;
         
             int cost = STEP_STAMINA_COST * weather_stamina_multiplier(w);
             p->stamina -= cost;
@@ -396,6 +454,18 @@ void adventure_run(Player* p, int* day, int* hour, Weather* w) {
             weather_randomize(w);
             p->shield_used = 0;
             p->shield_active = 0;
+
+            time_t floor_end = time(NULL);
+            double floor_time = difftime(floor_end, floor_start);
+
+            if (floor_time > 0 && floor_time < p->stats.best_floor_time) {
+                p->stats.best_floor_time = floor_time;
+            }
+            p->stats.total_play_time += floor_time;
+            
+            if (d->depth > p->stats.max_depth) p->stats.max_depth = d->depth;
+            
+            floor_start = time(NULL);
         
             Map* newd = map_generate(new_depth, 1);
             if (!newd) { printf("[!] Не удалось сгенерировать этаж.\n"); running = 0; break; }
@@ -405,21 +475,25 @@ void adventure_run(Player* p, int* day, int* hour, Weather* w) {
             if (!find_free_cell(d, &hx, &hy)) { running = 0; break; }
             p->x = hx;
             p->y = hy;
-        
-            if (p->stamina <= 0) {
-                printf("\n[!] ОБМОРОК! Выносливость на нуле.\n");
+
+            if (p->stamina <= 0 || p->hp <= 0 || is_night(*hour)) {
+                printf("\n[!] ОБМОРОК!\n");
                 int loss = p->gold / 2;
                 p->gold -= loss;
-                printf("[!] Спасатели забрали %d золота. Возврат домой.\n", loss);
+                
+                int lost_item = 0;
+                for (int i = INVENTORY_SIZE - 1; i >= 0; i--) {
+                    if (p->inventory[i] != 0) { lost_item = p->inventory[i]; p->inventory[i] = 0; break; }
+                }
+                FILE* cf = fopen(CORPSE_FILE, "w");
+                if (cf) {
+                    fprintf(cf, "%d %d %d", d->depth, loss, lost_item);
+                    fclose(cf);
+                    printf("[!] Вы потеряли %d золота и предмет. Рюкзак остался на этаже %d.\n", loss, d->depth);
+                }
                 running = 0;
             }
-            else if (is_night(*hour)) {
-                printf("\n[!] Наступило 02:00 — фермер падает без сил!\n");
-                int loss = p->gold / 2;
-                p->gold -= loss;
-                printf("[!] Спасатели забрали %d золота. Возврат домой.\n", loss);
-                running = 0;
-            }
+
             continue;
         }
 
@@ -427,76 +501,30 @@ void adventure_run(Player* p, int* day, int* hour, Weather* w) {
             printf("[!] Вы на лестнице наверх. Нажмите Q.\n");
         }
 
-        char dest = d->map[ny][nx];
-        p->x = nx;
-        p->y = ny;
-
-        int cost = STEP_STAMINA_COST * weather_stamina_multiplier(w);
-        p->stamina -= cost;
-        if (p->stamina < 0) p->stamina = 0;
-
-        if (dest == STAIR_DOWN) {
-            int new_depth = d->depth + 1;
-            int reward = BASE_GOLD_MULTIPLIER * new_depth;
-            p->gold += reward;
-            printf("[+] Спуск! Этаж %d. Награда: +%d золота.\n", new_depth, reward);
-
-            p->stamina -= FLOOR_STAMINA_COST;
-            if (p->stamina < 0) p->stamina = 0;
-
-            (*hour)++;
-            if (*hour >= 24) { *hour -= 24; (*day)++; }
-
-            weather_randomize(w);
-
-            Map* newd = map_generate(new_depth, 1);
-            if (!newd) { printf("[!] Не удалось сгенерировать этаж.\n"); running = 0; break; }
-            map_destroy(&d);
-            d = newd;
-
-            if (!find_free_cell(d, &hx, &hy)) { running = 0; break; }
-            p->x = hx;
-            p->y = hy;
-
-            if (p->stamina <= 0) {
-                printf("\n[!] ОБМОРОК! Выносливость на нуле.\n");
-                int loss = p->gold / 2;
-                p->gold -= loss;
-                printf("[!] Спасатели забрали %d золота. Возврат домой.\n", loss);
-                running = 0;
+        if (p->stamina <= 0 || p->hp <= 0 || is_night(*hour)) {
+            printf("\n[!] ОБМОРОК!\n");
+        
+            int loss = p->gold / 2;
+            p->gold -= loss;
+        
+            printf("[!] Вы потеряли %d золота.\n", loss);
+        
+            int lost_item = 0;
+            for (int i = INVENTORY_SIZE - 1; i >= 0; i--) {
+                if (p->inventory[i] != 0) {
+                    lost_item = p->inventory[i];
+                    p->inventory[i] = 0;
+                    break;
+                }
             }
-            else if (is_night(*hour)) {
-                printf("\n[!] Наступило 02:00 — фермер падает без сил!\n");
-                int loss = p->gold / 2;
-                p->gold -= loss;
-                printf("[!] Спасатели забрали %d золота. Возврат домой.\n", loss);
-                running = 0;
+        
+            FILE* corpse_file = fopen(CORPSE_FILE, "w");
+            if (corpse_file) {
+                fprintf(corpse_file, "%d %d %d", d->depth, loss, lost_item);
+                fclose(corpse_file);
+                printf("[!] Рюкзак остался на этаже %d.\n", d->depth);
             }
-            continue;
-        }
-
-        if (dest == STAIR_UP) {
-            printf("[!] Вы на лестнице наверх. Нажмите Q.\n");
-        }
-
-        if (p->stamina <= 0) {
-            printf("\n[!] ОБМОРОК! Выносливость на нуле.\n");
-            int loss = p->gold / 2;
-            p->gold -= loss;
-            printf("[!] Спасатели забрали %d золота. Возврат домой.\n", loss);
-            running = 0;
-        }
-        else if (p->hp <= 0) {
-            printf("\n[!] ОБМОРОК! Здоровье на нуле.\n");
-            int loss = p->gold / 2;
-            p->gold -= loss;
-            printf("[!] Спасатели забрали %d золота. Возврат домой.\n", loss);
-            running = 0;
-        }
-        else if (is_night(*hour)) {
-            printf("\n[!] 02:00 — фермер падает без сил!\n");
-            int loss = p->gold / 2;
-            p->gold -= loss;
+        
             printf("[!] Спасатели забрали %d золота. Возврат домой.\n", loss);
             running = 0;
         }
