@@ -3,6 +3,7 @@
 #include "player.h"
 #include "map.h"
 #include "weather.h"
+#include "save.h"    
 #include <time.h>
 
 #ifdef _WIN32
@@ -58,7 +59,7 @@ static void time_menu(Player* p, int* day, int* hour) {
     }
 }
 
-int main(void) {
+int main(int argc, char* argv[]) {
 #ifdef _WIN32
     SetConsoleOutputCP(65001);
     SetConsoleCP(65001);
@@ -73,6 +74,17 @@ int main(void) {
     Weather weather = { WEATHER_CLEAR, 20, 0 };
 
     load_items();
+
+    if (argc > 1) {
+        printf("Попытка загрузить профиль из файла: %s\n", argv[1]);
+        player = load_game(&current_day, &current_hour, argv[1]);
+        if (player) {
+            printf("Игрок %s готов к приключениям!\n", player->name);
+        }
+        else {
+            printf("[!] Не удалось загрузить файл. Запуск с чистого листа.\n");
+        }
+    }
 
     while (1) {
         printf("\n=== Главное меню (%s) ===\n",
@@ -89,12 +101,18 @@ int main(void) {
         printf("[9]  Записать состояние в дневник\n");
         printf("[10] Расшифровать старые записи (энциклопедия)\n");
         printf("[11] Отправиться в приключение\n");
+        printf("[12] Сохранить персонажа\n");
+        printf("[13] Загрузить персонажа\n");
+        printf("[14] Посмотреть статистику\n");
 
-        int choice = read_int_safe("Ваш выбор: ", 0, 11);
+        int choice = read_int_safe("Ваш выбор: ", 0, 14);
 
         switch (choice) {
         case MENU_EXIT:
-            if (player) player_destroy(&player);
+            if (player) {
+                player_print_stats(player);
+                player_destroy(&player);
+            }
             printf("Выход.\n");
             return 0;
 
@@ -153,6 +171,28 @@ int main(void) {
         case MENU_ADVENTURE:
             if (!player) { printf("[!] Персонаж не создан.\n"); break; }
             adventure_run(player, &current_day, &current_hour, &weather);
+            break;
+
+        case MENU_SAVE:
+            if (!player) {
+                printf("[!] Персонаж не создан. Некуда сохранять.\n");
+                break;
+            }
+            save_game(player, current_day, current_hour, "save.txt");
+            break;
+        
+        case MENU_LOAD:
+            if (player) {
+                printf("Внимание! Текущий персонаж будет удалён. Продолжить? (1 - да, 0 - нет): ");
+                int ok = read_int_safe("", 0, 1);
+                if (!ok) break;
+                player_destroy(&player);
+            }
+            player = load_game(&current_day, &current_hour, "save.txt");
+            break;
+        
+        case MENU_STATS:
+            player_print_stats(player);
             break;
 
         default:
